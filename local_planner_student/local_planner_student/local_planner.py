@@ -15,8 +15,8 @@ from math import fabs, sqrt, atan2, pi, fmod
 
 from copy import deepcopy
 
-from tf_transformations import euler_from_quaternion, quaternion_from_euler
-
+from tf_transformations import euler_from_quaternion
+from tf_transformations import quaternion_from_euler
 from local_planner_srvs.srv import LocalGoal
 from local_planner_srvs.srv import PathToGoal
 
@@ -126,6 +126,15 @@ class LocalPlanner(Node):
         
         #TODO for students : Fill in self.curPose2D (help : use euler_from_quaternion)
 
+        position = odom.pose.pose.position
+        orientation = odom.pose.pose.orientation
+        # self.curPose2D.x = position.x
+        # self.curPose2D.y = position.y
+        # self.curPose2D.theta = euler_from_quaternion([orientation.x, orientation.y, orientation.z, orientation.w])[2]
+        _, _, yaw = euler_from_quaternion([orientation.x, orientation.y, orientation.z, orientation.w])
+        self.curPose2D.x = position.x
+        self.curPose2D.y = position.y
+        self.curPose2D.theta = yaw
 
     def scan_callback(self, scan):
         """
@@ -133,10 +142,14 @@ class LocalPlanner(Node):
             Detect (set isObstacle = true) and log if obstacle
         """        
         
-        #TODO for students : If an obstacle below self.Obstacle_range if detected, then self.isObstacle = True, False otherwise
-
-
-
+        #TODO for students : If an obstacle below self.Obstacle_range is detected, then self.isObstacle = True, False otherwise 
+        self.isObstacle = False
+        for distance in scan.ranges:
+            if distance < self.Obstacle_range:
+                self.isObstacle = True
+                self.get_logger().info("Obstacle detected at %.2f m" % distance)
+                break
+                
     #******************************************************************************************
     #**************************************   SERVICES   **************************************
     #******************************************************************************************
@@ -158,16 +171,14 @@ class LocalPlanner(Node):
             Try to add the Path received by the client to the Path (self.pathPoses) with a TF transform between the frame_id and /odom
             Return std_msgs/Bool message with True if the "try" succeeded, else (exception case) return False
         """           
-        self.pathPoses.clear()
+        self.pathPoses.clear() # Clear the previous Path
 
         try:
-            transform = self.tf_buffer.lookup_transform("odom", request.path_to_goal.header.frame_id, self.get_clock().now(), rclpy.time.Duration(seconds = 10))
+            transform = self.tf_buffer.lookup_transform("odom", request.path_to_goal.header.frame_id, self.get_clock().now(), rclpy.time.Duration(seconds = 10)) # Get the transform between the frame_id and /odom
 
             for pose_stamp in request.path_to_goal.poses:
-                pose_stamp.pose = do_transform_pose(pose_stamp.pose, transform)
-
                 #TODO for students : Apply tranform on each Pose (of PoseStamped) with 'do_transform_pose' method out of tf.TransformListener()
-
+                pose_stamp.pose = do_transform_pose(pose_stamp.pose, transform)
                 self.pathPoses.append(pose_stamp)
 
             self.get_logger().info("### New path with %d poses" % len(self.pathPoses))
@@ -225,8 +236,12 @@ class LocalPlanner(Node):
             Return a tuple (distance, angle) with distance and angle to the target
         """           
         if len(self.pathPoses) > 0:
+            target = self.pathPoses[0].pose.position
+            distCurTarget = sqrt((target.x - self.curPose2D.x)**2 + (target.y - self.curPose2D.y)**2)
+            angleToTarget = atan2(target.y - self.curPose2D.y, target.x - self.curPose2D.x)
+            angle = self.shortest_angle_diff(angleToTarget, self.curPose2D.theta)
             
-            
+    
             #TODO for students : calculate distCurTarget and angle. To compute shortest angle use method shortestAngleDiff defined before
 
 
@@ -240,10 +255,13 @@ class LocalPlanner(Node):
             Return an angle (float)
         """
         if len(self.pathPoses) > 0:
-
-
             #TODO for students : calculate angle . To compute shortest angle use method shortestAngleDiff defined before
-
+            #récupération orientation du dernier waypoint 
+            final_pose = self.pathPoses[-1].pose.orientation
+            
+            _, _, target_yaw = euler_from_quaternion([final_pose.x, final_pose.y, final_pose.z, final_pose.w])
+            
+            angle = self.shortest_angle_diff(target_yaw, self.curPose2D.theta)
 
 
             return angle       
@@ -261,15 +279,14 @@ class LocalPlanner(Node):
             del self.pathPoses[0]
             # computeVelocity
             self.get_logger().info("# New goal : x=%f ; y=%f"  % (self.pathPoses[0].pose.position.x, self.pathPoses[0].pose.position.y))
-            
-            return ""   #TODO for students : return string matching with the state
-
+               #TODO for students : return string matching with the state
+            return "New Goal"
 
         elif (dist < self.Destination_eps) and len(self.pathPoses) == 1:
             if fabs(finalOrientation) >= self.Angle_eps:
-                state = ""  #TODO for students : return string matching with the state
+                state = "Last Goal position Reached"  #TODO for students : return string matching with the state
             else:
-                state = ""  #TODO for students : return string matching with the state
+                state = "Last Goal pose (position + orientation) Reached"  #TODO for students : return string matching with the state
 
             self.get_logger().info("# %s : X = %.2f ; Y = %.2f "  % (state, self.pathPoses[0].pose.position.x, self.pathPoses[0].pose.position.y))
             return state
@@ -285,17 +302,18 @@ class LocalPlanner(Node):
             :rtype: geometry_msgs.msg/Twist
         """
         twist = Twist()
+        #TODO for students : Change 0 with gain and saturation (both ROSPARAM) applied to angle (as already done for linear velocity)
 
-        twist.angular.z = 0 #TODO for students : Change 0 with gain and saturation (both ROSPARAM) applied to angle (as already done for linear velocity)
-
+        twist.angular.z = max(-self.Sat_angular, min(angle * self.K_angular, self.Sat_angular))
+        
         if fabs(angle) < self.Angle_to_allow_linear:
-            if goalState == "" or goalState == "":  #TODO for students : modify string matching with the state (help in pathSequencer docstring)  
+            if goalState == "New Goal" or goalState == "Reach in progress":  #TODO for students : modify string matching with the state (help in pathSequencer docstring)  
                 if self.isObstacle:
                     twist.linear.x = 0.0
                 else:
                     twist.linear.x = min(dist * self.K_linear, self.Sat_linear)   
 
-        if goalState == "": #TODO for students : modify string matching with the state (help in pathSequencer docstring)
+        if goalState == "Last Goal pose (position + orientation) Reached": #TODO for students : modify string matching with the state (help in pathSequencer docstring)
             twist.angular.z = 0.0
 
         return twist   
@@ -322,10 +340,10 @@ class LocalPlanner(Node):
 
         goalState = self.path_sequencer(dist, angle, finalOrientation)
 
-        if goalState == "": #TODO for students : modify string matching with the state (help in pathSequencer docstring)        
+        if goalState == "New Goal": #TODO for students : modify string matching with the state (help in pathSequencer docstring)        
             (dist, angle) = self.compute_dist_angle()
 
-        elif goalState == "" or goalState == "":    #TODO for students : modify string matching with the state (help in pathSequencer docstring)        
+        elif goalState == "Last Goal position Reached" or goalState == "Last Goal pose (position + orientation) Reached":    #TODO for students : modify string matching with the state (help in pathSequencer docstring)        
             angle = finalOrientation
 
         twist = self.compute_velocity(dist, angle, goalState)
