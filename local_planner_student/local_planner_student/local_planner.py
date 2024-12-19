@@ -120,34 +120,47 @@ class LocalPlanner(Node):
 
     def odom_callback(self, odom):
         """
-            Odometry callback
-            Set curPose2D with current robot x y theta
+        Objectif : Mettre à jour la position et l'orientation actuelle du robot en coordonnée (x, y, θ) à partir des données d'odométrie.
+        Extraire les informations de position (x, y) depuis odom.pose.pose.position.
+        Convertir l'orientation quaternion en angles d'Euler à l'aide de euler_from_quaternion pour obtenir l'angle de lacet (yaw), utilisé comme θ.
+        Assigner les valeurs à l'objet self.curPose2D.
         """
         
         #TODO for students : Fill in self.curPose2D (help : use euler_from_quaternion)
 
-        position = odom.pose.pose.position
-        orientation = odom.pose.pose.orientation
+        position = odom.pose.pose.position # Get the position
+        orientation = odom.pose.pose.orientation # Get the orientation
         # self.curPose2D.x = position.x
         # self.curPose2D.y = position.y
         # self.curPose2D.theta = euler_from_quaternion([orientation.x, orientation.y, orientation.z, orientation.w])[2]
-        _, _, yaw = euler_from_quaternion([orientation.x, orientation.y, orientation.z, orientation.w])
-        self.curPose2D.x = position.x
-        self.curPose2D.y = position.y
-        self.curPose2D.theta = yaw
+        _, _, yaw = euler_from_quaternion([orientation.x, orientation.y, orientation.z, orientation.w]) # Get the yaw angle
+        self.curPose2D.x = position.x # Set the x position
+        self.curPose2D.y = position.y # Set the y position
+        self.curPose2D.theta = yaw # Set the yaw angle
 
     def scan_callback(self, scan):
         """
-            Laser scan callback
-            Detect (set isObstacle = true) and log if obstacle
+        Objectif : Détecter si un obstacle est présent dans une plage définie (distance < self.Obstacle_range).
+        Approche :
+            Réinitialiser self.isObstacle à False au début de la méthode.
+            Parcourir la liste des distances fournies par le capteur laser (scan.ranges).
+            Si une distance est inférieure à self.Obstacle_range, définir self.isObstacle à True et consigner un message dans le journal.
         """        
-        
-        #TODO for students : If an obstacle below self.Obstacle_range is detected, then self.isObstacle = True, False otherwise 
-        self.isObstacle = False
+
+        # Réinitialise le drapeau indiquant la présence d'un obstacle à "False"
+        self.isObstacle = False 
+
+        # Parcours de toutes les distances mesurées par le capteur laser
         for distance in scan.ranges:
+            # Vérifie si la distance mesurée est inférieure à la distance seuil définie par `self.Obstacle_range`
             if distance < self.Obstacle_range:
+                # Si une distance est en dessous du seuil, un obstacle est détecté
                 self.isObstacle = True
-                self.get_logger().info("Obstacle detected at %.2f m" % distance)
+                
+                # Ajoute un message dans le journal pour signaler la détection de l'obstacle, avec la distance correspondante
+                self.get_logger().info("Obstacle détecté à %.2f m" % distance)
+                
+                # Arrête la boucle dès qu'un obstacle est trouvé pour éviter des calculs inutiles
                 break
                 
     #******************************************************************************************
@@ -167,25 +180,40 @@ class LocalPlanner(Node):
 
     def path_service_callback(self, request, response):
         """
-            Clear the previous Path (self.pathPoses)
-            Try to add the Path received by the client to the Path (self.pathPoses) with a TF transform between the frame_id and /odom
-            Return std_msgs/Bool message with True if the "try" succeeded, else (exception case) return False
+        Objectif : Ajouter un chemin (liste de poses) transformé en coordonnées de la base du robot (odom).
+        Approche :
+            Effacer le chemin précédent (self.pathPoses.clear()).
+            Récupérer la transformation entre odom et le frame donné dans la requête via self.tf_buffer.lookup_transform.
+            Parcourir les poses reçues et transformer chacune avec do_transform_pose.
+            Ajouter les poses transformées à self.pathPoses.
+            Gérer les exceptions potentielles et retourner l'état (True ou False).
         """           
-        self.pathPoses.clear() # Clear the previous Path
-
+        # Efface le chemin précédent (remise à zéro de la liste des poses)
+        self.pathPoses.clear()
         try:
-            transform = self.tf_buffer.lookup_transform("odom", request.path_to_goal.header.frame_id, self.get_clock().now(), rclpy.time.Duration(seconds = 10)) # Get the transform between the frame_id and /odom
-
+            # Recherche de la transformation entre le repère "odom" et le frame spécifié dans la requête
+            # Le délai maximum pour obtenir la transformation est de 10 secondes
+            transform = self.tf_buffer.lookup_transform(
+                "odom",
+                request.path_to_goal.header.frame_id,
+                self.get_clock().now(),
+                rclpy.time.Duration(seconds=10)
+            )
+            # Parcours de chaque pose du chemin fourni dans la requête
             for pose_stamp in request.path_to_goal.poses:
-                #TODO for students : Apply tranform on each Pose (of PoseStamped) with 'do_transform_pose' method out of tf.TransformListener()
+                # Applique la transformation obtenue à chaque pose à l'aide de la méthode `do_transform_pose`
+                # Cela permet de transformer la pose dans le repère "odom"
                 pose_stamp.pose = do_transform_pose(pose_stamp.pose, transform)
+                # Ajoute la pose transformée à la liste des poses du chemin
                 self.pathPoses.append(pose_stamp)
-
-            self.get_logger().info("### New path with %d poses" % len(self.pathPoses))
+            # Journalise le nombre de poses ajoutées au nouveau chemin
+            self.get_logger().info("### Nouveau chemin avec %d poses" % len(self.pathPoses))
+            # Indique que le traitement s'est bien déroulé
             response.success.data = True
-
         except Exception as err:
+            # Capture et journalise toute erreur survenue (par exemple, si la transformation échoue)
             self.get_logger().info(str(err))
+            # Indique que le traitement a échoué
             response.success.data = False
             
         return response
@@ -232,8 +260,12 @@ class LocalPlanner(Node):
 
     def compute_dist_angle(self):
         """
-            Compute the Euclidean distance to the target and the angle between robot orientation and its target
-            Return a tuple (distance, angle) with distance and angle to the target
+        Objectif : Calculer la distance et l'angle au waypoint cible.
+        Approche :
+            Si des waypoints existent, calculer la distance euclidienne entre la position actuelle du robot et la cible.
+            Utiliser atan2 pour déterminer l'angle à la cible.
+            Calculer l'écart d'angle le plus court entre l'orientation actuelle du robot et la direction du waypoint cible en appelant shortest_angle_diff.
+            Retourner la distance et l'angle.
         """           
         if len(self.pathPoses) > 0:
             target = self.pathPoses[0].pose.position
@@ -245,109 +277,157 @@ class LocalPlanner(Node):
             #TODO for students : calculate distCurTarget and angle. To compute shortest angle use method shortestAngleDiff defined before
 
 
-            return (distCurTarget, angle)
+            return (distCurTarget, angle) # Return distance and angle
         else:
-            return (0, 0)
+            return (0, 0) # Return 0 if no target
 
     def compute_final_orientation(self):
         """
-            Compute the final orientation based on the last waypoint orientation 
-            Return an angle (float)
+        Objectif : Déterminer l'écart angulaire final entre l'orientation actuelle du robot et celle spécifiée pour le dernier waypoint.
+        Approche :
+            Extraire l'orientation quaternion du dernier waypoint et la convertir en angles d'Euler pour obtenir θ_final.
+            Utiliser shortest_angle_diff pour calculer l'écart avec l'orientation actuelle du robot.
+            Retourner cet écart.
         """
         if len(self.pathPoses) > 0:
             #TODO for students : calculate angle . To compute shortest angle use method shortestAngleDiff defined before
             #récupération orientation du dernier waypoint 
+            # Récupère l'orientation du dernier waypoint de la liste des poses (`self.pathPoses`)
             final_pose = self.pathPoses[-1].pose.orientation
             
+            # Convertit l'orientation quaternion du dernier waypoint en angles d'Euler (roll, pitch, yaw)
+            # Seul le yaw (orientation sur le plan horizontal) nous intéresse ici
             _, _, target_yaw = euler_from_quaternion([final_pose.x, final_pose.y, final_pose.z, final_pose.w])
             
+            # Calcule la différence angulaire minimale entre l'orientation cible (yaw du waypoint) et l'orientation actuelle du robot
             angle = self.shortest_angle_diff(target_yaw, self.curPose2D.theta)
 
-
+            # Retourne l'écart angulaire calculé
             return angle       
         else:
+            # Si aucune pose n'est disponible (liste vide), retourne un écart nul
             return 0
 
     def path_sequencer(self, dist, angle, finalOrientation):
         """
-            Switch between the following sequences: "New Goal" <--> "Reach in progress" --> "Last Goal position Reached" --> "Last Goal pose (position + orientation) Reached"
-            :return: One of the strings: "New Goal", "Reach in progress",  "Last Goal position Reached", "Last Goal pose (position + orientation) Reached"
-        """
-
+        Objectif : Déterminer l'état courant de la séquence de cheminement entre plusieurs états :
+            New Goal : Nouveau waypoint atteint, passer au suivant.
+            Reach in progress : Le robot se dirige vers un waypoint intermédiaire.
+            Last Goal position Reached : Le robot a atteint la position finale.
+            Last Goal pose (position + orientation) Reached : Le robot a atteint la position et l'orientation finales.
+        Approche :
+            Si la distance au waypoint actuel est inférieure à Waypoint_eps, supprimer le waypoint courant et retourner New Goal.
+            Si la distance au dernier waypoint est inférieure à Destination_eps, vérifier si l'orientation finale est atteinte (fabs(finalOrientation) < Angle_eps) pour retourner le bon état final.
+            Sinon, retourner Reach in progress.
+    """
+        # Vérifie si la distance au waypoint actuel est inférieure au seuil de proximité (`Waypoint_eps`)
+        # et si plusieurs waypoints restent à atteindre (longueur de `self.pathPoses` > 1)
         if (dist < self.Waypoint_eps) and len(self.pathPoses) > 1:
-            
+            # Supprime le waypoint actuel, car il est considéré comme atteint
             del self.pathPoses[0]
-            # computeVelocity
-            self.get_logger().info("# New goal : x=%f ; y=%f"  % (self.pathPoses[0].pose.position.x, self.pathPoses[0].pose.position.y))
-               #TODO for students : return string matching with the state
+
+            # Log l'information du nouveau waypoint à atteindre (coordonnées x et y)
+            self.get_logger().info("# Nouveau goal : x=%f ; y=%f" % (self.pathPoses[0].pose.position.x, self.pathPoses[0].pose.position.y))
+
+            # Retourne l'état indiquant qu'un nouveau waypoint est prêt à être poursuivi
             return "New Goal"
 
+        # Vérifie si la distance au dernier waypoint est inférieure au seuil final (`Destination_eps`)
+        # et s'il ne reste qu'un seul waypoint (longueur de `self.pathPoses` == 1)
         elif (dist < self.Destination_eps) and len(self.pathPoses) == 1:
+            # Si l'écart angulaire avec l'orientation finale est supérieur au seuil (`Angle_eps`),
+            # le robot n'a atteint que la position finale sans avoir encore ajusté son orientation
             if fabs(finalOrientation) >= self.Angle_eps:
-                state = "Last Goal position Reached"  #TODO for students : return string matching with the state
+                state = "Last Goal position Reached"  # État correspondant à une position finale atteinte sans orientation finale ajustée
             else:
-                state = "Last Goal pose (position + orientation) Reached"  #TODO for students : return string matching with the state
+                state = "Last Goal pose (position + orientation) Reached"  # État correspondant à une position et une orientation finales atteintes
 
-            self.get_logger().info("# %s : X = %.2f ; Y = %.2f "  % (state, self.pathPoses[0].pose.position.x, self.pathPoses[0].pose.position.y))
+            # Log l'état atteint avec les coordonnées x et y du waypoint
+            self.get_logger().info("# %s : X = %.2f ; Y = %.2f " % (state, self.pathPoses[0].pose.position.x, self.pathPoses[0].pose.position.y))
+
+            # Retourne l'état approprié
             return state
 
+        # Si aucune des conditions ci-dessus n'est remplie, le robot est encore en train d'approcher un waypoint
         return "Reach in progress"
+
 
     def compute_velocity(self, dist, angle, goalState):
         """
-            Compute linear and angular velocity
-            :param dist: Euclidean distance to the waypoint
-            :param angle: Angle to the waypoint
-            :param goalState: string giving the state from the path_sequencer method
-            :rtype: geometry_msgs.msg/Twist
+        Objectif : Générer les consignes de vitesse linéaire et angulaire en fonction de la distance, de l'angle au waypoint, et de l'état courant.
+        Approche :
+            Calculer la vitesse angulaire proportionnelle à angle avec une saturation (Sat_angular).
+            Si l'angle est inférieur à Angle_to_allow_linear, permettre un contrôle linéaire. Sinon, le robot tourne sur place.
+            Si un obstacle est détecté, la vitesse linéaire est mise à 0.
+            Si l'état final est atteint, mettre la vitesse angulaire à 0.
         """
+        # Initialise un objet Twist pour définir les commandes de vitesse linéaire et angulaire
         twist = Twist()
-        #TODO for students : Change 0 with gain and saturation (both ROSPARAM) applied to angle (as already done for linear velocity)
 
+        # Calcule la vitesse angulaire proportionnelle à l'écart angulaire (`angle`) avec saturation
+        # Applique les gains (K_angular) et limite la vitesse à la saturation maximale (Sat_angular)
         twist.angular.z = max(-self.Sat_angular, min(angle * self.K_angular, self.Sat_angular))
         
+        # Si l'écart angulaire est inférieur au seuil défini (`Angle_to_allow_linear`),
+        # le robot peut avancer tout en ajustant son orientation
         if fabs(angle) < self.Angle_to_allow_linear:
-            if goalState == "New Goal" or goalState == "Reach in progress":  #TODO for students : modify string matching with the state (help in pathSequencer docstring)  
+            # Vérifie si l'état courant correspond à un waypoint intermédiaire ou un nouveau waypoint
+            if goalState == "New Goal" or goalState == "Reach in progress":
+                # Si un obstacle est détecté, la vitesse linéaire est mise à zéro pour arrêter le robot
                 if self.isObstacle:
                     twist.linear.x = 0.0
                 else:
+                    # Calcule la vitesse linéaire proportionnelle à la distance avec saturation
                     twist.linear.x = min(dist * self.K_linear, self.Sat_linear)   
 
-        if goalState == "Last Goal pose (position + orientation) Reached": #TODO for students : modify string matching with the state (help in pathSequencer docstring)
+        # Si l'état courant correspond à l'atteinte de la position et de l'orientation finales,
+        # la vitesse angulaire est mise à zéro (le robot n'a plus besoin de tourner)
+        if goalState == "Last Goal pose (position + orientation) Reached":
             twist.angular.z = 0.0
 
-        return twist   
+        # Retourne la commande Twist générée
+        return twist
+
 
     def local_planning(self):
         """
-            Main loop (20Hz):
-                1/ Call method to compute distance and angle to waypoint
-                2/ If last waypoint (goal), Call method to compute final orientation 
-                3/ Call method to manage the sequence and get the goalState
-                4/ Depending on the case:
-                    a/ Call method to compute new distance and angle to waypoint
-                    b/ Set angle to final orientation
-                5/ Call method to compute velocity
-                6/ Publish velocity
+        Objectif : Contrôler l'ensemble du processus de planification locale à 20 Hz.
+        Approche :
+            Calculer la distance et l'angle au waypoint courant.
+            Si le robot est sur le dernier waypoint, calculer l'orientation finale.
+            Déterminer l'état de la séquence à l'aide de path_sequencer.
+            Ajuster la distance et l'angle si l'état change.
+            Calculer la vitesse à l'aide de compute_velocity et publier cette consigne.
         """
-
+        # Calcule la distance et l'angle par rapport au waypoint courant
         (dist, angle) = self.compute_dist_angle()
 
+        # Si le robot est sur le dernier waypoint de la liste, on calcule l'orientation finale cible
         if len(self.pathPoses) == 1:  
             finalOrientation = self.compute_final_orientation()
         else:
+            # Sinon, aucune orientation finale n'est à prendre en compte
             finalOrientation = 0.0
 
+        # Détermine l'état courant du robot en fonction de la distance, de l'angle et de l'orientation finale
         goalState = self.path_sequencer(dist, angle, finalOrientation)
 
-        if goalState == "New Goal": #TODO for students : modify string matching with the state (help in pathSequencer docstring)        
+        # Si un nouveau waypoint doit être atteint, recalculer la distance et l'angle
+        if goalState == "New Goal":
             (dist, angle) = self.compute_dist_angle()
 
-        elif goalState == "Last Goal position Reached" or goalState == "Last Goal pose (position + orientation) Reached":    #TODO for students : modify string matching with the state (help in pathSequencer docstring)        
+        # Si la position finale est atteinte mais pas encore l'orientation finale,
+        # ou si la position et l'orientation finales sont atteintes,
+        # ajuster uniquement l'angle à corriger
+        elif goalState == "Last Goal position Reached" or goalState == "Last Goal pose (position + orientation) Reached":
             angle = finalOrientation
 
+        # Calcule la commande de vitesse en fonction de la distance, de l'angle et de l'état courant
         twist = self.compute_velocity(dist, angle, goalState)
+
+        # Publie la commande de vitesse calculée sur le topic correspondant
         self.velocity_pub.publish(twist)
+
 
 
 
