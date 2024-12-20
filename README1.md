@@ -6,7 +6,7 @@
 
 ## Introduction
 
-Ce projet s'inscrit dans le cadre des travaux pratiques du module sur la planification robotique. L'objectif était de développer un **Global Planner** et un **Local Planner** pour un robot à base différentielle dans un environnement simulé. Nous avons utilisé le simulateur **Stage** et travaillé au sein de conteneurs Docker pour garantir un environnement uniforme.
+Ce projet s'inscrit dans le cadre des travaux pratiques du module sur la Robotique mobile. L'objectif était de développer un **Global Planner** et un **Local Planner** pour un robot à base différentielle dans un environnement simulé. Nous avons utilisé le simulateur **Stage** et travaillé au sein de conteneurs Docker pour garantir un environnement uniforme.
 
 Le projet se découpe en plusieurs étapes principales, incluant la création des deux planificateurs de manière indépendante (validés en séance), puis leur intégration (non validé en séance).
 
@@ -25,6 +25,10 @@ Le Global Planner a été conçu pour calculer des chemins optimaux entre deux p
 - **Évaluation :** Fonctionnalité testée correctement lors de la dernière séance de TP. 
 
 Voici les fichiers que nous avons modifiés :
+- `ShortPathMng.py`
+- À l'intérieur du dossier `ShortPathMethods`:
+  - `AStar.py`
+  - `Dijkstra.py`
 
 ### 2. Local Planner (Validé à la dernière séance de TP)
 
@@ -38,10 +42,8 @@ Le Local Planner a été développé pour piloter le robot de manière réactive
 Voici le fichier que nous avons modifié :
 - `local_planner.py`
 
-
 #### Informations supplémentaires : 
 Nous avions déjà fait un README pour l'explication du code du local (lors de la séance) planner dans le fichier local.md, nous l'avons donc laissé tel quel.
-
 
 ### 3. Intégration Global Planner - Local Planner (Non validé à la dernière séance de TP)
 
