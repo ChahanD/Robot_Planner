@@ -1,129 +1,118 @@
-# Projet : Local Planner et Global Planner
-
-### Étudiants:
-- **Donikian** Chahan
-- **Esmilaire** Alice 
+# Project: Local Planner and Global Planner
 
 ## Introduction
+The objective was to develop a **Global Planner** and a **Local Planner** for a differential-drive robot in a simulated environment. We used the **Stage** simulator and worked inside Docker containers to ensure a consistent environment.
 
-Ce projet s'inscrit dans le cadre des travaux pratiques du module sur la Robotique mobile. L'objectif était de développer un **Global Planner** et un **Local Planner** pour un robot à base différentielle dans un environnement simulé. Nous avons utilisé le simulateur **Stage** et travaillé au sein de conteneurs Docker pour garantir un environnement uniforme.
+The project is divided into several main steps, including creating the two planners independently (validated during the lab sessions), then their integration (not validated during the session).
 
-Le projet se découpe en plusieurs étapes principales, incluant la création des deux planificateurs de manière indépendante (validés en séance), puis leur intégration (non validé en séance).
+## Project progress
 
-Tout notre code est disponible dans la branche `ros2_student` de notre dépôt GitLab : S1_G6_ESMILAIRE_DONIKIAN.
+### 1. Global Planner
 
-## Déroulement du Projet
+The Global Planner was designed to compute optimal paths between two points on a map using various algorithms (such as A*, Dijkstra, etc.). Tasks completed:
+- **Implemented algorithms:** A*, Dijkstra, and other methods.
+- **Key features:**
+  - Inflation of obstacles according to the robot radius.
+  - Customization of parameters such as the planning method or grid resolution.
+  - Visualization of paths in Rviz via markers.
 
-### 1. Global Planner (Validé à la dernière séance de TP)
-
-Le Global Planner a été conçu pour calculer des chemins optimaux entre deux points sur une carte en utilisant divers algorithmes (comme A*, Dijkstra, etc.). Voici les tâches accomplies :
-- **Algorithmes implémentés :** A*, Dijkstra, et autres méthodes.
-- **Fonctionnalités clés :**
-  - Gonflement des obstacles en fonction du rayon du robot.
-  - Personnalisation des paramètres tels que la méthode de planification ou la résolution de la grille.
-  - Visualisation des chemins sur Rviz via des marqueurs.
-- **Évaluation :** Fonctionnalité testée correctement lors de la dernière séance de TP. 
-
-Voici les fichiers que nous avons modifiés :
+Files we modified:
 - `ShortPathMng.py`
-- À l'intérieur du dossier `ShortPathMethods`:
+- Inside the `ShortPathMethods` folder:
   - `AStar.py`
   - `Dijkstra.py`
 
-### 2. Local Planner (Validé à la dernière séance de TP)
+### 2. Local Planner
 
-Le Local Planner a été développé pour piloter le robot de manière réactive et sécurisée en fonction des obstacles détectés en temps réel. Voici les étapes réalisées :
-- **Entrées :** 
-  - Données des capteurs `/scan` (lidar) et `/odom` (odométrie).
-  - Ordres reçus via les services `/goalService` et `/pathService`.
-- **Sortie :** Commandes de vitesse sur le topic `/cmd_vel`.
-- **Évaluation :** Fonctionnalité validée indépendamment avec des tests sur les services mentionnés.
+The Local Planner was developed to control the robot reactively and safely according to obstacles detected in real time. Steps carried out:
+- **Inputs:**
+  - Sensor data `/scan` (lidar) and `/odom` (odometry).
+  - Commands received via the services `/goalService` and `/pathService`.
+- **Output:** Velocity commands on the `/cmd_vel` topic.
 
-Voici le fichier que nous avons modifié :
+File we modified:
 - `local_planner.py`
 
-#### Informations supplémentaires : 
-Nous avions déjà fait un README pour l'explication du code du local (lors de la séance) planner dans le fichier local.md, nous l'avons donc laissé tel quel.
+Additional information:
+We already created a README explaining the local planner code during the session in the file `local.md`, so we left it unchanged.
 
-### 3. Intégration Global Planner - Local Planner (Non validé à la dernière séance de TP)
+### 3. Integration Global Planner - Local Planner
 
-Cette intégration n'a pas été évaluée lors de la dernière séance de TP. Nous avons donc travaillé sur cette partie afin de garantir son bon fonctionnement.
+Once both planners were working individually, we proceeded with their **integration** to enable full autonomous navigation. This step relies on:
+- The link between the service that generates the global path and the Local Planner's `/pathService`.
+- Sequential sending of the waypoints computed by the Global Planner to the Local Planner to ensure smooth and precise navigation.
 
-Une fois les deux planificateurs fonctionnels individuellement, nous avons entrepris leur **intégration** pour permettre une navigation complète et autonome. Cette étape repose sur :
-- La liaison entre le service générant le chemin global et le service `/pathService` du Local Planner.
-- L'envoi séquentiel des waypoints calculés par le Global Planner au Local Planner pour assurer une navigation fluide et précise.
+We modified the file `ShortPathMng.py` in the `global_planner` folder to send waypoints to the Local Planner.
 
-Nous avons modifié le fichier `ShortPathMng.py` dans le dossier `global_planner` pour envoyer les waypoints au Local Planner.
+### Main additions
 
-### **Ajouts principaux :**
-
-1. **Importation du service du Local Planner :**
+1. Importing the Local Planner service:
 
 ```python
 from local_planner_srvs.srv import PathToGoal
 ```
 
-Cela permet d'utiliser le service `PathToGoal` du Local Planner pour transmettre les waypoints.
+This allows using the Local Planner's `PathToGoal` service to transmit waypoints.
 
-2. **Création du client pour le service du Local Planner :**
+2. Creating the client for the Local Planner service:
 
 ```python
-self.local_planner_service = self.create_client(PathToGoal, 'pathService') # Création d'un client pour le service pathService
-while not self.local_planner_service.wait_for_service(timeout_sec=1.0): # Attente de la disponibilité du service
-    self.get_logger().info('service {} not available, waiting again...'.format('pathService')) # Message d'attente
-self.get_logger().info('service available !'.format('pathService')) # Message de disponibilité
+self.local_planner_service = self.create_client(PathToGoal, 'pathService') # Create a client for the pathService
+while not self.local_planner_service.wait_for_service(timeout_sec=1.0): # Wait for the service to be available
+    self.get_logger().info('service {} not available, waiting again...'.format('pathService')) # Waiting message
+self.get_logger().info('service available !'.format('pathService')) # Availability message
 ```
 
-Ce code initialise un client ROS 2 pour le service `pathService` afin de transmettre des requêtes. Il attend la disponibilité du service avec une vérification périodique et affiche des messages de log pour indiquer l'état (attente ou disponibilité) avant de continuer.
+This code initializes a ROS 2 client for the `pathService` to send requests. It waits for service availability with periodic checks and logs messages to indicate the state (waiting or available) before proceeding.
 
-3. **Envoi des waypoints au Local Planner :**
+3. Sending waypoints to the Local Planner:
 
-Dans la condition `if isPathOnService:` de la fonction `pushGoals`, nous avons ajouté le code suivant pour **envoyer une requête au service de planification locale**. Ce code collecte tous les objectifs de navigation présents dans la file `goalQueue`, les ajoute à une requête ROS (`PathToGoal.Request()`), et utilise un appel asynchrone pour transmettre cette requête au service. Enfin, il gère les réponses et les erreurs éventuelles pour confirmer si la requête a été correctement exécutée :
+Inside the `if isPathOnService:` condition of the `pushGoals` function, we added the following code to **send a request to the local planning service**. This code collects all navigation goals present in the `goalQueue`, adds them to a ROS request (`PathToGoal.Request()`), and uses an asynchronous call to send this request to the service. It then handles responses and potential errors to confirm whether the request was executed correctly:
 
 ```python
-path_request = PathToGoal.Request()  # Création de la requête pour le service
+path_request = PathToGoal.Request()  # Create the request for the service
 
-# Définir l'en-tête pour la requête
+# Set the header for the request
 path_request.path_to_goal.header.frame_id = "map"
 path_request.path_to_goal.header.stamp = self.get_clock().now().to_msg()
 
-# Ajouter les objectifs à la requête
-for goal in list(goalQueue.queue):  # Transformation de la file en liste
+# Add goals to the request
+for goal in list(goalQueue.queue):  # Convert the queue to a list
     path_request.path_to_goal.poses.append(goal)
 
-# Appel au service avec gestion des exceptions
+# Service call with exception handling
 try:
     future = self.local_planner_service.call_async(path_request)
     rclpy.spin_until_future_complete(self, future)
 
-    # Vérification du résultat
+    # Check the result
     if future.result().sucess.data:
         self.get_logger().info("Path to goal successfully sent to local planner.")
     else:
         self.get_logger().error("Path to goal failed to send to local planner.")
 
 except Exception as e:
-    self.get_logger().error(f\"An error occurred while calling the local planner service: {e}\")
+    self.get_logger().error(f"An error occurred while calling the local planner service: {e}")
 ```
 
-Ce code :
-- Crée une requête pour le service `pathService`.
-- Ajoute les waypoints calculés par le Global Planner à la requête.
-- Appelle le service pour transmettre les waypoints au Local Planner.
-- Gère les exceptions pour éviter tout blocage en cas d'erreur.
+This code:
+- Creates a request for the `pathService`.
+- Adds the waypoints computed by the Global Planner to the request.
+- Calls the service to transmit the waypoints to the Local Planner.
+- Handles exceptions to avoid blocking in case of errors.
 
-**Résultats :**
+## Results
 
-Voici les résultats de notre intégration :
+Here are the results of our integration:
 
-![Intégration](gif/s1.gif)
+![Integration](gif/s1.gif)
 
-Et : 
+And:
 
-![Intégration](gif/s2.gif)
+![Integration](gif/s2.gif)
 
-On observe bien que le robot suit le chemin calculé par le Global Planner (selon l'algorithme choisi, dans notre cas nous avons utilisé A*), et que le Local Planner réagit correctement aux obstacles. La navigation est fluide et le robot atteint sa destination finale.
+We can clearly see that the robot follows the path calculated by the Global Planner (using the chosen algorithm; in our case we used A*), and that the Local Planner reacts properly to obstacles. Navigation is smooth and the robot reaches its final destination.
 
 ## Conclusion
 
-Ce projet nous a permis de mettre en œuvre les concepts de navigation robotique en utilisant ROS2. Chaque composant a été développé, testé et amélioré, avec un accent particulier sur l'intégration finale. Nous espérons que cette dernière phase démontrera la robustesse de notre solution lors des prochaines évaluations.
+This project allowed us to implement robotic navigation concepts using ROS 2. Each component was developed, tested, and improved, with a particular focus on the final integration.
